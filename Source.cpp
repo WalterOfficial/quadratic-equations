@@ -1,115 +1,138 @@
 #include <iostream>
 #include <iomanip>
 #include <cmath>
-#include <limits>
-#include <vector>
-#include <algorithm>
-#include "Header.h"
+#include <clocale>
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
 
 using namespace std;
 
-// Метод Ньютона для одного корня
-double newton_method( double x0, double a, double b, double c,
-                      double tol = 1e-10, int max_iter = 100,
-                      bool verbose = true ) {
-    double x = x0;
-    if ( verbose ) {
-        cout << fixed << setprecision( 10 );
-        cout << "Старт: x0 = " << x0 << "\n";
-    }
-
-    for ( int i = 0; i < max_iter; ++i ) {
-        double fx = f( x, a, b, c );
-        double dfx = f_prime( x, a, b );
-
-        if ( abs( dfx ) < 1e-12 ) {
-            if ( verbose ) cout << "Производная ? 0 ? пропускаем (вершина параболы)\n";
-            return NAN;
-        }
-
-        double x_new = x - fx / dfx;
-
-        if ( verbose ) {
-            cout << "  Итерация " << setw( 2 ) << i + 1
-                << ": x = " << setw( 15 ) << x_new
-                << ", f(x) = " << setw( 15 ) << fx << "\n";
-        }
-
-        if ( abs( x_new - x ) < tol ) {
-            if ( verbose ) cout << "Сошлось за " << i + 1 << " итераций\n";
-            return x_new;
-        }
-
-        x = x_new;
-    }
-
-    if ( verbose ) cout << "Не сошлось за " << max_iter << " итераций\n";
-    return x;
+double f(double a, double b, double c, double x) {
+    return a * x * x + b * x + c;
 }
 
-int main( ) {
-    setlocale( LC_ALL, "rus" );
+double dfdx_exact(double a, double b, double /*c*/, double x) {
+    return 2.0 * a * x + b;
+}
 
-    /* Расчёт корней квадратного уравнения по методу Ньютона */
-    /*double a, b, c;
-    std::cout << "ax? + bx + c = 0\nВведите a, b, c: ";
-    std::cin >> a >> b >> c;
+bool newton_root_symbolic(double a, double b, double c, double x0, double eps, int max_iter, double &root, int &iters) {
+    double x = x0;
+    for (int i = 0; i < max_iter; ++i) {
+        double fx = f(a, b, c, x);
+        double dfx = dfdx_exact(a, b, c, x);
+        if (fabs(dfx) < 1e-12) {
+            iters = i + 1;
+            return false;
+        }
+        double x1 = x - fx / dfx;
+        if (fabs(x1 - x) < eps || fabs(fx) < eps) {
+            root = x1;
+            iters = i + 1;
+            return true;
+        }
+        x = x1;
+    }
+    root = x;
+    iters = max_iter;
+    return true;
+}
 
-    // Проверка, действительно ли уравнение квадратное
-    if ( std::fabs( a ) < 1e-9 )
-    {
-        std::cout << "Коэффициент a ? 0 ? это не квадратное уравнение\n";
+bool newton_root_exact(double a, double b, double c, double x0, double eps, int max_iter, double &root, int &iters) {
+    double x = x0;
+    for (int i = 0; i < max_iter; ++i) {
+        double fx = f(a, b, c, x);
+        double dfx = dfdx_exact(a, b, c, x);
+        if (fabs(dfx) < 1e-12) {
+            iters = i + 1;
+            return false;
+        }
+        double x1 = x - fx / dfx;
+        if (fabs(x1 - x) < eps || fabs(fx) < eps) {
+            root = x1;
+            iters = i + 1;
+            return true;
+        }
+        x = x1;
+    }
+    root = x;
+    iters = max_iter;
+    return true;
+}
+
+int main() {
+    // РџРµСЂРµРєР»СЋС‡Р°РµРј РєРѕРЅСЃРѕР»СЊ РІ UTF-16 РґР»СЏ РєРѕСЂСЂРµРєС‚РЅРѕРіРѕ РІС‹РІРѕРґР° РєРёСЂРёР»Р»РёС†С‹
+    _setmode(_fileno(stdout), _O_U16TEXT);
+    _setmode(_fileno(stdin), _O_U16TEXT);
+    setlocale(LC_ALL, "Russian");
+    double a = 0.0, b = 0.0, c = 0.0;
+    wcout << L"Р’РІРµРґРёС‚Рµ РєРѕСЌС„С„РёС†РёРµРЅС‚С‹ a, b, c С‡РµСЂРµР· РїСЂРѕР±РµР»: ";
+    if (!(wcin >> a >> b >> c)) {
+        wcout << L"РћС€РёР±РєР° РІРІРѕРґР°.\n";
+        return 1;
+    }
+
+    if (fabs(a) < 1e-12) {
+        wcout << L"Р­С‚Рѕ РЅРµ РєРІР°РґСЂР°С‚РЅРѕРµ СѓСЂР°РІРЅРµРЅРёРµ (a = 0).\n";
+        return 1;
+    }
+
+    double D = b * b - 4.0 * a * c;
+    if (D < 0) {
+        wcout << L"Р”РёСЃРєСЂРёРјРёРЅР°РЅС‚ < 0. Р”РµР№СЃС‚РІРёС‚РµР»СЊРЅС‹С… РєРѕСЂРЅРµР№ РЅРµС‚.\n";
         return 0;
     }
 
-    double x = 0.0;                 // начальное приближение
-    const int MAX_ITER = 10;
-    const double EPS = 1e-9;
+    // Р­РєСЃС‚СЂРµРјСѓРј РїР°СЂР°Р±РѕР»С‹
+    double x_v = -b / (2.0 * a);
+    double delta = max(1.0, fabs(x_v));
+    double x0_left = x_v - delta;
+    double x0_right = x_v + delta;
 
-    std::cout << std::fixed << std::setprecision( 10 );
+    double eps = 1e-10;
+    int max_iter = 100;
 
-    bool converged = false;
+    double root1 = 0.0, root2 = 0.0;
+    int it1 = 0, it2 = 0;
+    bool ok1 = newton_root_symbolic(a, b, c, x0_left, eps, max_iter, root1, it1);
+    bool ok2 = newton_root_symbolic(a, b, c, x0_right, eps, max_iter, root2, it2);
 
-    for ( int i = 0; i < MAX_ITER; ++i )
-    {
-        double f = a * x * x + b * x + c;
-        double df = 2 * a * x + b;
+    double x0_pure1 = 0.0, x0_pure2 = 0.0;
+    wcout << L"\nР’РІРµРґРёС‚Рµ РґРІРµ СЃС‚Р°СЂС‚РѕРІС‹Рµ С‚РѕС‡РєРё x0 РґР»СЏ С‡РёСЃС‚РѕРіРѕ РјРµС‚РѕРґР° РќСЊСЋС‚РѕРЅР°: ";
+    if (!(wcin >> x0_pure1 >> x0_pure2)) {
+        wcout << L"РћС€РёР±РєР° РІРІРѕРґР°.\n";
+        return 1;
+    }
+    double root_pure1 = 0.0, root_pure2 = 0.0;
+    int it_pure1 = 0, it_pure2 = 0;
+    bool ok_pure1 = newton_root_exact(a, b, c, x0_pure1, eps, max_iter, root_pure1, it_pure1);
+    bool ok_pure2 = newton_root_exact(a, b, c, x0_pure2, eps, max_iter, root_pure2, it_pure2);
 
-        // защита от деления на очень маленькое число
-        if ( std::fabs( df ) < 1e-12 )
-        {
-            std::cout << "Производная близка к нулю ? дальнейшие итерации невозможны\n";
-            break;
-        }
-
-        double delta = f / df;
-        x = x - delta;
-
-        if ( std::fabs( delta ) < EPS )
-        {
-            converged = true;
-            break;
-        }
+    wcout << fixed << setprecision(10);
+    wcout << L"РњРµС‚РѕРґ РќСЊСЋС‚РѕРЅР° (СЃРёРјРІРѕР»СЊРЅР°СЏ РїСЂРѕРёР·РІРѕРґРЅР°СЏ), СЃС‚Р°СЂС‚ РѕС‚ СЌРєСЃС‚СЂРµРјСѓРјР° РІ РѕР±Рµ СЃС‚РѕСЂРѕРЅС‹:\n";
+    if (ok1) {
+        wcout << L"РљРѕСЂРµРЅСЊ 1: " << root1 << L" (РёС‚РµСЂР°С†РёР№: " << it1 << L")\n";
+    } else {
+        wcout << L"РљРѕСЂРµРЅСЊ 1: РЅРµ СѓРґР°Р»РѕСЃСЊ (РїСЂРѕРёР·РІРѕРґРЅР°СЏ Р±Р»РёР·РєР° Рє РЅСѓР»СЋ).\n";
+    }
+    if (ok2) {
+        wcout << L"РљРѕСЂРµРЅСЊ 2: " << root2 << L" (РёС‚РµСЂР°С†РёР№: " << it2 << L")\n";
+    } else {
+        wcout << L"РљРѕСЂРµРЅСЊ 2: РЅРµ СѓРґР°Р»РѕСЃСЊ (РїСЂРѕРёР·РІРѕРґРЅР°СЏ Р±Р»РёР·РєР° Рє РЅСѓР»СЋ).\n";
     }
 
-    if ( converged )
-    {
-        std::cout << "\nКорень: x ? " << x << "\n";
-        std::cout << "f(x) = " << ( a * x * x + b * x + c ) << "\n";
-
-        // второй корень по теореме Виета (если он сильно отличается)
-        double x2 = -b / a - x;
-        if ( std::fabs( x - x2 ) > 1e-5 )
-        {
-            std::cout << "Второй корень (примерно): " << x2 << "\n";
-        }
+    wcout << L"\nР§РёСЃС‚С‹Р№ РјРµС‚РѕРґ РќСЊСЋС‚РѕРЅР° (С‚РѕС‡РЅР°СЏ РїСЂРѕРёР·РІРѕРґРЅР°СЏ), Р·Р°РґР°РЅРЅС‹Рµ СЃС‚Р°СЂС‚РѕРІС‹Рµ С‚РѕС‡РєРё:\n";
+    if (ok_pure1) {
+        wcout << L"РљРѕСЂРµРЅСЊ 1: " << root_pure1 << L" (РёС‚РµСЂР°С†РёР№: " << it_pure1 << L")\n";
+    } else {
+        wcout << L"РљРѕСЂРµРЅСЊ 1: РЅРµ СѓРґР°Р»РѕСЃСЊ (РїСЂРѕРёР·РІРѕРґРЅР°СЏ Р±Р»РёР·РєР° Рє РЅСѓР»СЋ).\n";
     }
-    else
-    {
-        std::cout << "\nНе удалось сойтись за " << MAX_ITER << " итераций\n";
-        std::cout << "Последнее значение: " << x << "\n";
-        std::cout << "Попробуйте другое начальное приближение\n";
-    }*/
+    if (ok_pure2) {
+        wcout << L"РљРѕСЂРµРЅСЊ 2: " << root_pure2 << L" (РёС‚РµСЂР°С†РёР№: " << it_pure2 << L")\n";
+    } else {
+        wcout << L"РљРѕСЂРµРЅСЊ 2: РЅРµ СѓРґР°Р»РѕСЃСЊ (РїСЂРѕРёР·РІРѕРґРЅР°СЏ Р±Р»РёР·РєР° Рє РЅСѓР»СЋ).\n";
+    }
 
+    system("pause");
     return 0;
 }
